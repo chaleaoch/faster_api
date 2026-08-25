@@ -1,0 +1,71 @@
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.redis.client import RedisClient
+from app.models.user import User
+from app.schemas.user import UserCreate, UserDO, UserUpdate
+
+
+class UserDao:
+    def __init__(self, session: AsyncSession, redis_client: RedisClient) -> None:
+        self._session = session
+        self._redis_client = redis_client
+
+    async def get_by_id(self, user_id: int) -> UserDO | None:
+        user = await self._session.get(User, user_id)
+        return UserDO.model_validate(user) if user is not None else None
+
+    async def get_by_username(self, username: str) -> UserDO | None:
+        users = await self._session.scalars(select(User).where(User.username == username))
+        user = users.one_or_none()
+        return UserDO.model_validate(user) if user is not None else None
+
+    async def get_by_email(self, email: str) -> UserDO | None:
+        users = await self._session.scalars(select(User).where(User.email == email))
+        user = users.one_or_none()
+        return UserDO.model_validate(user) if user is not None else None
+
+    async def list(self, *, offset: int, limit: int) -> tuple[list[UserDO], int]:
+        users = await self._session.scalars(
+            select(User).order_by(User.id).offset(offset).limit(limit),
+        )
+        total_result = await self._session.execute(select(func.count(User.id)))
+        return (
+            [UserDO.model_validate(user) for user in users.all()],
+            int(total_result.scalar_one()),
+        )
+
+    async def add(self, user_data: UserCreate) -> UserDO:
+        user = User(
+            username=user_data.username,
+            email=str(user_data.email),
+            is_active=user_data.is_active,
+        )
+        self._session.add(user)
+        await self._session.flush()
+        await self._session.refresh(user)
+        return UserDO.model_validate(user)
+
+    async def save(self, user_id: int, user_data: UserUpdate) -> UserDO | None:
+        user = await self._session.get(User, user_id)
+        if user is None:
+            return None
+        if "username" in user_data.model_fields_set:
+            assert user_data.username is not None
+            user.username = user_data.username
+        if "email" in user_data.model_fields_set:
+            assert user_data.email is not None
+            user.email = str(user_data.email)
+        if "is_active" in user_data.model_fields_set:
+            assert user_data.is_active is not None
+            user.is_active = user_data.is_active
+        await self._session.flush()
+        await self._session.refresh(user)
+        return UserDO.model_validate(user)
+
+    async def delete(self, user_id: int) -> None:
+        user = await self._session.get(User, user_id)
+        if user is None:
+            return
+        await self._session.delete(user)
+        await self._session.flush()
