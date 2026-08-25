@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>0001 · 这不是 FastAPI 的固定写法</title>
+    <link rel="stylesheet" href="../assets/lesson.css" />
+  </head>
+  <body>
+    <article class="page">
+      <header class="mast">
+        <p class="kicker">Lesson 0001 · 组合根</p>
+        <h1>这不是 FastAPI 的固定写法</h1>
+        <p class="lede">
+          你标出的四行是「本项目组合根 + dishka 的 FastAPI 适配」。FastAPI 官方依赖写法是
+          <code>Depends</code>，没有 <code>FastapiProvider</code>。
+        </p>
+      </header>
+
+      <h2>先看 import，再下判断</h2>
+      <p>
+        <code>app/main.py</code> 里真正来自 FastAPI 的符号是 <code>FastAPI</code>、<code>Request</code>、<code>status</code>。
+        你标出的那两行来源不同：
+      </p>
+      <pre><code>from dishka.integrations.fastapi import FastapiProvider, setup_dishka
+from app.ioc import make_container</code></pre>
+      <p>
+        <code>FastapiProvider</code> 是 <a href="https://dishka.readthedocs.io/en/stable/integrations/fastapi.html">dishka 的 FastAPI 集成</a>，不是
+        <code>fastapi</code> 包里的类。
+        <code>make_container</code> 是本仓库 <code>app/ioc.py</code> 里包过一层的函数，内部调用 dishka 的
+        <code>make_async_container</code>。
+      </p>
+      <p>
+        FastAPI 自己的依赖注入长这样：路径函数参数写
+        <code>Annotated[..., Depends(某个可调用对象)]</code>。官方教程明确说：你不用注册特殊类，把可调用对象交给
+        <code>Depends</code> 即可（<a href="https://fastapi.tiangolo.com/tutorial/dependencies/">Dependencies</a>）。本仓库 README 写的是另一条路：路由用
+        <code>FromDishka[...]</code>，「不经过 FastAPI <code>Depends</code> 链」。
+      </p>
+
+      <h2>那四行各自干什么</h2>
+      <pre><code>container = make_container(
+    resolved_settings,
+    extra_providers=(FastapiProvider(), *extra_providers),
+)</code></pre>
+      <p>
+        三个零件：
+      </p>
+      <ol>
+        <li>
+          <strong>容器</strong>：dishka 按类型造对象。<code>AppProvider</code> / <code>UserProvider</code> 在
+          <code>app/ioc.py</code>，与 FastAPI 无关。测试里
+          <code>test_container_can_provide_user_service_without_fastapi</code> 证明：不启动 FastAPI 也能
+          <code>make_container()</code>。
+        </li>
+        <li>
+          <strong><code>FastapiProvider()</code></strong>：dishka 源码里就是把 <code>Request</code>、<code>WebSocket</code>
+          标成「从请求上下文取，不要自己 new」。官方文档把它标成
+          <em>optional</em>：只有 Provider 工厂参数要用这两个类型时才需要。本仓库的
+          <code>AppProvider</code> 目前并不接收 <code>Request</code>，所以它是适配层预留，不是 FastAPI 启动仪式。
+        </li>
+        <li>
+          <strong><code>*extra_providers</code></strong>：Python 解包，把测试传入的覆盖 Provider 接到同一元组里。测试用它替换
+          Database / UserService，不是 FastAPI 语法。
+        </li>
+      </ol>
+      <p>
+        真正把容器挂上 FastAPI 应用的是后面的 <code>setup_dishka(container, app)</code>：加中间件、把容器放进
+        <code>app.state</code>。这才是「和 FastAPI 握手」的那一行。
+      </p>
+      <p class="note">
+        对照口令：看到 <code>Depends</code> 想 FastAPI；看到 <code>Provider</code> / <code>FromDishka</code> / <code>make_*_container</code> 想 dishka；看到
+        <code>app.ioc.make_container</code> 想本项目组合根。
+      </p>
+
+      <h2>练习：立刻检索，不要凭印象</h2>
+      <p>
+        每题两个选项字数相同。先回忆，再点。点完看反馈。
+      </p>
+      <script type="application/json" id="quiz-0001">
+        [
+          {
+            "q": "FastapiProvider 来自哪里？",
+            "choices": ["第三方依赖注入库", "官方 Web 框架本体"],
+            "answer": 0,
+            "ok": "对。它在 dishka.integrations.fastapi。",
+            "bad": "FastAPI 包里没有这个类。回去看 main.py 的 import。"
+          },
+          {
+            "q": "本仓库 make_container 是什么？",
+            "choices": ["项目自己写的组装函数", "FastAPI 提供的工厂函数"],
+            "answer": 0,
+            "ok": "对。定义在 app/ioc.py，外包 make_async_container。",
+            "bad": "FastAPI 没有 make_container。那是本项目的名字。"
+          },
+          {
+            "q": "*extra_providers 在做什么？",
+            "choices": ["并入额外的 Router", "并入额外的 Provider"],
+            "answer": 1,
+            "ok": "对。测试把覆盖用的 Provider 传进来。",
+            "bad": "Router 是 include_router 的事，和这个元组无关。"
+          },
+          {
+            "q": "文档对 FastapiProvider 怎么说？",
+            "choices": ["每个 FastAPI 应用必须写", "要用 Request 时才建议加"],
+            "answer": 1,
+            "ok": "对。dishka 文档把它标成 optional。",
+            "bad": "文档写的是 optional，不是 FastAPI 启动必写项。"
+          },
+          {
+            "q": "FastAPI 自己的依赖写法是？",
+            "choices": ["Provider 组装容器", "Depends 可调用对象"],
+            "answer": 1,
+            "ok": "对。官方教程整章都在讲 Depends。",
+            "bad": "Provider 是 dishka 的组装单元，不是 FastAPI API。"
+          }
+        ]
+      </script>
+      <div class="quiz" data-quiz="quiz-0001"></div>
+
+      <div class="source">
+        <strong>主源（请打开读「How to use」第 4、6 步）</strong><br />
+        <a href="https://dishka.readthedocs.io/en/stable/integrations/fastapi.html"
+          >https://dishka.readthedocs.io/en/stable/integrations/fastapi.html</a
+        >
+        <p style="margin: 0.6rem 0 0">
+          对照：<a href="https://fastapi.tiangolo.com/tutorial/dependencies/">FastAPI Dependencies</a>。速查：
+          <a href="../reference/who-owns-the-glue.html">谁拥有这段胶水</a>。
+        </p>
+      </div>
+
+      <div class="ask">
+        有任何一句对不上号，直接问我：import、测试覆盖、或为什么 README 说可以不用 FastAPI 跑
+        <code>UserService</code>。我是这门课的老师，不清楚就问。
+      </div>
+
+      <nav class="trail">
+        <a href="../MISSION.md">使命</a>
+        ·
+        <a href="../RESOURCES.md">资料</a>
+        · 下一课先不要急：先把本页测验做完。
+      </nav>
+    </article>
+    <script src="../assets/quiz.js"></script>
+  </body>
+</html>

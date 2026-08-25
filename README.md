@@ -16,11 +16,29 @@
 
 账号 **DO** 是 Schema 的一种。HTTP 的 `UserResponse` 直接复用 `UserDO`，不平行维护第二套字段。
 
+对象组装在 `app/ioc.py`，由 [dishka](https://dishka.readthedocs.io/) 按 APP / REQUEST 作用域提供。路由用 `FromDishka[...]` 取值，不经过 FastAPI `Depends` 链。非 HTTP 入口可以复用同一个 `make_container()`：
+
+```python
+from app.ioc import make_container
+from app.services.user import UserService
+
+
+async def run() -> None:
+    container = make_container()
+    try:
+        async with container() as request_container:
+            service = await request_container.get(UserService)
+            await service.list_users(offset=0, limit=20)
+    finally:
+        await container.close()
+```
+
 MySQL 是账号唯一真相源。Redis 只保存可丢弃的账号详情快照。`GET /ready` 只检查 MySQL。
 
 ## 目录
 
-- `app/api`：路由与依赖组装
+- `app/api`：路由
+- `app/ioc.py`：组合根（dishka Provider，组装 Service / Repository / Dao / Cache / Session）
 - `app/services`：事务与业务规则
 - `app/repositories`：数据抽象；其下 `dao/` 为存储适配，`cache/` 为缓存协作对象
 - `app/db/sqlalchemy`：关系型 client（Engine、Session、元数据）

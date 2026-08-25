@@ -1,12 +1,13 @@
 from datetime import UTC, datetime
 
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from app.api.dependencies import get_user_service
 from app.core.config import Settings
 from app.exceptions import UserConflictError, UserNotFoundError
 from app.main import create_app
 from app.schemas.user import UserCreate, UserResponse, UserUpdate
+from tests.overrides import UserServiceOverride
 
 
 class CreatingUserService:
@@ -93,13 +94,15 @@ class MissingDeleteUserService:
         raise UserNotFoundError(user_id)
 
 
+def _app_with_user_service(service: object) -> FastAPI:
+    return create_app(
+        Settings(_env_file=None, create_tables_on_startup=False),
+        extra_providers=[UserServiceOverride(service)],
+    )
+
+
 async def test_api_caller_can_create_a_normalized_user_account() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> CreatingUserService:
-        return CreatingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(CreatingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -124,12 +127,7 @@ async def test_api_caller_can_create_a_normalized_user_account() -> None:
 
 
 async def test_api_caller_sees_a_conflict_for_a_duplicate_user_account() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> ConflictingUserService:
-        return ConflictingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(ConflictingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -145,12 +143,7 @@ async def test_api_caller_sees_a_conflict_for_a_duplicate_user_account() -> None
 
 
 async def test_api_caller_sees_validation_errors_for_invalid_account_fields() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> CreatingUserService:
-        return CreatingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(CreatingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -165,12 +158,7 @@ async def test_api_caller_sees_validation_errors_for_invalid_account_fields() ->
 
 
 async def test_api_caller_can_get_a_user_account_by_id() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> ReadingUserService:
-        return ReadingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(ReadingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -184,12 +172,7 @@ async def test_api_caller_can_get_a_user_account_by_id() -> None:
 
 
 async def test_api_caller_sees_not_found_for_a_missing_user_account() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> MissingUserService:
-        return MissingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(MissingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -202,12 +185,7 @@ async def test_api_caller_sees_not_found_for_a_missing_user_account() -> None:
 
 
 async def test_api_caller_can_page_through_user_accounts() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> ListingUserService:
-        return ListingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(ListingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -223,12 +201,7 @@ async def test_api_caller_can_page_through_user_accounts() -> None:
 
 
 async def test_user_account_list_uses_defaults_and_rejects_an_excessive_limit() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> ListingUserService:
-        return ListingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(ListingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -244,12 +217,7 @@ async def test_user_account_list_uses_defaults_and_rejects_an_excessive_limit() 
 
 
 async def test_api_caller_can_partially_update_a_user_account() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> UpdatingUserService:
-        return UpdatingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(UpdatingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -267,12 +235,7 @@ async def test_api_caller_can_partially_update_a_user_account() -> None:
 
 
 async def test_api_caller_sees_not_found_when_updating_a_missing_account() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> MissingUpdateUserService:
-        return MissingUpdateUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(MissingUpdateUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -284,12 +247,7 @@ async def test_api_caller_sees_not_found_when_updating_a_missing_account() -> No
 
 
 async def test_api_caller_sees_conflict_when_updating_to_a_duplicate_email() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> ConflictingUpdateUserService:
-        return ConflictingUpdateUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(ConflictingUpdateUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -305,12 +263,7 @@ async def test_api_caller_sees_conflict_when_updating_to_a_duplicate_email() -> 
 
 
 async def test_api_caller_cannot_set_account_fields_to_null() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> UpdatingUserService:
-        return UpdatingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(UpdatingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -322,12 +275,7 @@ async def test_api_caller_cannot_set_account_fields_to_null() -> None:
 
 
 async def test_api_caller_can_delete_a_user_account() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> DeletingUserService:
-        return DeletingUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(DeletingUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -340,12 +288,7 @@ async def test_api_caller_can_delete_a_user_account() -> None:
 
 
 async def test_api_caller_sees_not_found_when_deleting_a_missing_account() -> None:
-    app = create_app(Settings(_env_file=None, create_tables_on_startup=False))
-
-    async def override_user_service() -> MissingDeleteUserService:
-        return MissingDeleteUserService()
-
-    app.dependency_overrides[get_user_service] = override_user_service
+    app = _app_with_user_service(MissingDeleteUserService())
 
     async with AsyncClient(
         transport=ASGITransport(app=app),

@@ -1,9 +1,12 @@
 import pytest
+from dishka import Provider
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
 from app.main import create_app
+from tests.overrides import DatabaseOverride, RedisClientOverride
 
 
 class FakeDatabase:
@@ -43,10 +46,22 @@ class FakeRedisClient:
         return 0
 
 
+def _app(
+    *,
+    settings: Settings,
+    database: FakeDatabase,
+    redis_client: FakeRedisClient | None = None,
+) -> FastAPI:
+    extra: list[Provider] = [DatabaseOverride(database)]
+    if redis_client is not None:
+        extra.append(RedisClientOverride(redis_client))
+    return create_app(settings, extra_providers=extra)
+
+
 async def test_ready_reports_database_is_available() -> None:
     database = FakeDatabase()
-    app = create_app(
-        Settings(_env_file=None, create_tables_on_startup=False),
+    app = _app(
+        settings=Settings(_env_file=None, create_tables_on_startup=False),
         database=database,
     )
 
@@ -62,8 +77,8 @@ async def test_ready_reports_database_is_available() -> None:
 
 async def test_ready_reports_database_is_unavailable() -> None:
     database = FakeDatabase(available=False)
-    app = create_app(
-        Settings(_env_file=None, create_tables_on_startup=False),
+    app = _app(
+        settings=Settings(_env_file=None, create_tables_on_startup=False),
         database=database,
     )
 
@@ -79,8 +94,8 @@ async def test_ready_reports_database_is_unavailable() -> None:
 
 async def test_lifespan_creates_schema_and_disposes_database() -> None:
     database = FakeDatabase()
-    app = create_app(
-        Settings(_env_file=None, create_tables_on_startup=True),
+    app = _app(
+        settings=Settings(_env_file=None, create_tables_on_startup=True),
         database=database,
     )
 
@@ -93,8 +108,8 @@ async def test_lifespan_creates_schema_and_disposes_database() -> None:
 
 async def test_lifespan_disposes_database_when_schema_creation_fails() -> None:
     database = FakeDatabase(schema_error=True)
-    app = create_app(
-        Settings(_env_file=None, create_tables_on_startup=True),
+    app = _app(
+        settings=Settings(_env_file=None, create_tables_on_startup=True),
         database=database,
     )
 
@@ -109,8 +124,8 @@ async def test_lifespan_disposes_database_when_schema_creation_fails() -> None:
 async def test_lifespan_closes_shared_redis_client() -> None:
     database = FakeDatabase()
     redis_client = FakeRedisClient()
-    app = create_app(
-        Settings(_env_file=None, create_tables_on_startup=False),
+    app = _app(
+        settings=Settings(_env_file=None, create_tables_on_startup=False),
         database=database,
         redis_client=redis_client,
     )

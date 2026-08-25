@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>谁拥有这段胶水</title>
+    <link rel="stylesheet" href="../assets/lesson.css" />
+  </head>
+  <body>
+    <article class="page">
+      <header class="mast">
+        <p class="kicker">Reference</p>
+        <h1>谁拥有这段胶水</h1>
+        <p class="lede">读 <code>create_app</code> 时按 import 和职责拆三层。细节见 <a href="../lessons/0001-not-fastapi-fixed-syntax.html">课 0001</a>。</p>
+      </header>
+
+      <h2>对照</h2>
+      <pre><code>符号                         所有者
+─────────────────────────────────────
+FastAPI, Request, Depends    FastAPI
+FromDishka, DishkaRoute      dishka FastAPI 集成
+FastapiProvider              dishka（optional；Request/WebSocket 入容器）
+setup_dishka                 dishka（中间件 + app.state）
+make_async_container         dishka 核心
+make_container               本仓库 app/ioc.py
+extra_providers              本仓库约定（测试覆盖）
+AppProvider, UserProvider    本仓库业务组装</code></pre>
+
+      <h2>口令</h2>
+      <ul>
+        <li><code>Depends</code> → FastAPI</li>
+        <li><code>Provider</code> / <code>FromDishka</code> / <code>make_*_container</code> → dishka</li>
+        <li><code>app.ioc.make_container</code> → 本项目组合根</li>
+      </ul>
+
+      <p class="note">
+        <code>FastapiProvider</code> 实现：<code>from_context(Request, REQUEST)</code> 与
+        <code>from_context(WebSocket, SESSION)</code>。来源：已安装的
+        <code>dishka.integrations.fastapi</code>。
+      </p>
+    </article>
+  </body>
+</html>

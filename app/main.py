@@ -1,45 +1,48 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 
+from dishka import Provider
+from dishka.integrations.fastapi import FastapiProvider, setup_dishka
 from fastapi import FastAPI, Request, status
 from starlette.responses import JSONResponse
 
 from app.api.routes.health import router as health_router
 from app.api.routes.users import router as users_router
 from app.core.config import Settings
-from app.db.redis.client import RedisClient, create_redis_client
-from app.db.sqlalchemy.session import Database, DatabaseLifecycle
+from app.db.redis.client import RedisClient
+from app.db.sqlalchemy.session import DatabaseLifecycle
 from app.exceptions import UserConflictError, UserNotFoundError
+from app.ioc import make_container
+
 
 
 def create_app(
     settings: Settings | None = None,
     *,
-    database: DatabaseLifecycle | None = None,
-    redis_client: RedisClient | None = None,
+    extra_providers: Sequence[Provider] = (),
 ) -> FastAPI:
     resolved_settings = settings or Settings()
-    resolved_database = database or Database(resolved_settings)
-    resolved_redis_client = redis_client or create_redis_client(resolved_settings)
+    container = make_container(
+        resolved_settings,
+        extra_providers=(FastapiProvider(), *extra_providers),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         try:
+            resolved_settings = await container.get(Settings)
+            database = await container.get(DatabaseLifecycle)
+            await container.get(RedisClient)
             if resolved_settings.create_tables_on_startup:
-                await resolved_database.create_schema()
+                await database.create_schema()
             yield
         finally:
-            try:
-                await resolved_redis_client.aclose()
-            finally:
-                await resolved_database.dispose()
+            await container.close()
 
     app = FastAPI(title=resolved_settings.app_name, lifespan=lifespan)
-    app.state.settings = resolved_settings
-    app.state.database = resolved_database
-    app.state.redis_client = resolved_redis_client
     app.include_router(health_router)
     app.include_router(users_router)
+    setup_dishka(container, app)
 
     @app.exception_handler(UserNotFoundError)
     async def user_not_found_handler(_: Request, exc: UserNotFoundError) -> JSONResponse:

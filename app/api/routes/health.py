@@ -1,17 +1,17 @@
 import logging
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, status
+from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from fastapi import APIRouter, status
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import JSONResponse
 
-from app.api.dependencies import get_database
 from app.db.sqlalchemy.session import DatabaseLifecycle
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["health"])
+router = APIRouter(tags=["health"], route_class=DishkaRoute)
 
 
 class HealthResponse(BaseModel):
@@ -33,7 +33,7 @@ async def health() -> HealthResponse:
     responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Database unavailable"}},
 )
 async def readiness(
-    database: Annotated[DatabaseLifecycle, Depends(get_database)],
+    database: FromDishka[DatabaseLifecycle],
 ) -> ReadinessResponse | JSONResponse:
     try:
         await database.ping()
