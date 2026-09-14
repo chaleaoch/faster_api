@@ -54,31 +54,47 @@ class UserDao:
             password_hash=password_hash,
             is_active=user_data.is_active,
         )
-        self._session.add(user)
-        await self._session.flush()
-        await self._session.refresh(user)
-        return UserDO.model_validate(user)
+        try:
+            self._session.add(user)
+            await self._session.flush()
+            await self._session.refresh(user)
+            user_do = UserDO.model_validate(user)
+            await self._session.commit()
+            return user_do
+        except Exception:
+            await self._session.rollback()
+            raise
 
     async def save(self, user_id: int, user_data: UserUpdate) -> UserDO | None:
-        user = await self._session.get(User, user_id)
-        if user is None:
-            return None
-        if "username" in user_data.model_fields_set:
-            assert user_data.username is not None
-            user.username = user_data.username
-        if "email" in user_data.model_fields_set:
-            assert user_data.email is not None
-            user.email = str(user_data.email)
-        if "is_active" in user_data.model_fields_set:
-            assert user_data.is_active is not None
-            user.is_active = user_data.is_active
-        await self._session.flush()
-        await self._session.refresh(user)
-        return UserDO.model_validate(user)
+        try:
+            user = await self._session.get(User, user_id)
+            if user is None:
+                return None
+            if "username" in user_data.model_fields_set:
+                assert user_data.username is not None
+                user.username = user_data.username
+            if "email" in user_data.model_fields_set:
+                assert user_data.email is not None
+                user.email = str(user_data.email)
+            if "is_active" in user_data.model_fields_set:
+                assert user_data.is_active is not None
+                user.is_active = user_data.is_active
+            await self._session.flush()
+            await self._session.refresh(user)
+            user_do = UserDO.model_validate(user)
+            await self._session.commit()
+            return user_do
+        except Exception:
+            await self._session.rollback()
+            raise
 
     async def delete(self, user_id: int) -> None:
-        user = await self._session.get(User, user_id)
-        if user is None:
-            return
-        await self._session.delete(user)
-        await self._session.flush()
+        try:
+            user = await self._session.get(User, user_id)
+            if user is None:
+                return
+            await self._session.delete(user)
+            await self._session.commit()
+        except Exception:
+            await self._session.rollback()
+            raise

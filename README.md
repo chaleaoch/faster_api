@@ -9,9 +9,9 @@
 ## 分层
 
 - **API**：HTTP 契约、校验、异常到状态码。当前账号从 `Authorization: Bearer` 里的访问令牌解析。
-- **Service**：业务规则。账号路径仍由 UserService 做用户名/邮箱唯一性预检查并 `commit` / `rollback`，只依赖 Repository 与 Session。文章与评论的同库关系型事务由 Dao 提交，ArticleService 不持有 Session。
+- **Service**：业务规则。UserService 做用户名/邮箱唯一性预检查，只依赖 Repository，不持有 Session。文章与评论、账号的同库关系型事务都由 Dao 提交。
 - **Repository**：数据抽象。组合对应 Dao 与 Cache。按 ID 读账号或已发布线上稿做 cache-aside；写路径走 Dao；提交成功后才记住或忘记快照。
-- **Dao**：存储适配。一个 Dao 可以挂多个存储 client。当前 UserDao 同时接收 SQLAlchemy Session 和 Redis client；账号表读写走 Session。ORM 实体留在 Dao 内部，对外返回 DO。文章的新建/保存/发布/隐藏和评论的创建/删除，由 Dao 开启并提交同一 MySQL 事务。
+- **Dao**：存储适配。一个 Dao 可以挂多个存储 client。当前 UserDao 同时接收 SQLAlchemy Session 和 Redis client；账号表读写走 Session。ORM 实体留在 Dao 内部，对外返回 DO。账号的创建/修改/删除，文章的新建/保存/发布/隐藏，以及评论的创建/删除，都由 Dao 开启并提交同一 MySQL 事务。
 - **Cache**：可丢弃加速层，不是 Dao。失败则视为未命中或写入无操作（fail-open）。
 
 账号 **DO**、文章 **DO**、评论 **DO** 都是 Schema 的一种。HTTP 响应直接复用这些 DO，不平行维护第二套字段。
@@ -39,7 +39,7 @@ MySQL 是唯一真相源。Redis 只保存可丢弃的账号详情快照和已�
 
 - `app/api`：路由
 - `app/ioc.py`：组合根（dishka Provider，组装 Service / Repository / Dao / Cache / Session）
-- `app/services`：业务规则；账号路径的提交仍在 Service，文章与评论的提交在 Dao
+- `app/services`：业务规则；账号、文章与评论的提交都在 Dao
 - `app/repositories`：数据抽象；其下 `dao/` 为存储适配，`cache/` 为缓存协作对象
 - `app/db/sqlalchemy`：关系型 client（Engine、Session、元数据）
 - `app/db/redis`：非关系型 client（Redis 协议与构造）

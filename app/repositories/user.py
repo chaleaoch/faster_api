@@ -34,13 +34,19 @@ class UserRepository:
         return await self._dao.list(offset=offset, limit=limit)
 
     async def add(self, user_data: UserCreate, password_hash: str) -> UserDO:
-        return await self._dao.add(user_data, password_hash)
+        user = await self._dao.add(user_data, password_hash)
+        await self.remember(user)
+        return user
 
     async def save(self, user_id: int, user_data: UserUpdate) -> UserDO | None:
-        return await self._dao.save(user_id, user_data)
+        user = await self._dao.save(user_id, user_data)
+        if user is not None:
+            await self.remember(user)
+        return user
 
     async def delete(self, user_id: int) -> None:
         await self._dao.delete(user_id)
+        await self.forget(user_id)
 
     async def remember(self, user: UserDO) -> None:
         await self._cache.set(user)

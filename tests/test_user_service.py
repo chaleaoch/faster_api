@@ -3,7 +3,6 @@ from typing import cast
 
 import pytest
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import UserConflictError, UserNotFoundError
 from app.repositories.user import UserRepository
@@ -40,8 +39,9 @@ class FakeUserRepository:
         self.add_error = add_error
         self.save_error = save_error
         self.delete_error = delete_error
-        self.remembered: UserDO | None = None
-        self.forgotten_ids: list[int] = []
+        self.added: UserDO | None = None
+        self.saved: UserDO | None = None
+        self.deleted_ids: list[int] = []
         self.stored_password_hash: str | None = None
 
     async def get_by_id(self, user_id: int) -> UserDO | None:
@@ -60,12 +60,14 @@ class FakeUserRepository:
         self.stored_password_hash = password_hash
         if self.add_error is not None:
             raise self.add_error
-        return sample_user(
+        created = sample_user(
             id=1,
             username=user_data.username,
             email=str(user_data.email),
             is_active=user_data.is_active,
         )
+        self.added = created
+        return created
 
     async def save(self, user_id: int, user_data: UserUpdate) -> UserDO | None:
         if self.save_error is not None:
@@ -81,67 +83,36 @@ class FakeUserRepository:
             payload["is_active"] = user_data.is_active
         updated = UserDO.model_validate(payload)
         self.user_by_id = updated
+        self.saved = updated
         return updated
 
     async def delete(self, user_id: int) -> None:
         if self.delete_error is not None:
             raise self.delete_error
-
-    async def remember(self, user: UserDO) -> None:
-        self.remembered = user
-
-    async def forget(self, user_id: int) -> None:
-        self.forgotten_ids.append(user_id)
+        self.deleted_ids.append(user_id)
 
 
-class FakeSession:
-    def __init__(self) -> None:
-        self.committed = False
-        self.rolled_back = False
-
-    async def commit(self) -> None:
-        self.committed = True
-
-    async def rollback(self) -> None:
-        self.rolled_back = True
+def make_service(repository: FakeUserRepository) -> UserService:
+    return UserService(cast(UserRepository, repository))
 
 
-class FailingCommitSession(FakeSession):
-    async def commit(self) -> None:
-        raise RuntimeError("commit failed")
-
-
-def make_service(
-    repository: FakeUserRepository,
-    session: FakeSession,
-) -> UserService:
-    return UserService(
-        cast(UserRepository, repository),
-        cast(AsyncSession, session),
-    )
-
-
-async def test_create_user_account_commits_the_transaction() -> None:
+async def test_create_user_account_hashes_the_password() -> None:
     repository = FakeUserRepository()
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     user = await service.create_user(
         UserCreate(username="alice", email="alice@example.com", password="s3cret-pass"),
     )
 
     assert user.username == "alice"
-    assert session.committed is True
-    assert session.rolled_back is False
-    assert repository.remembered == user
+    assert repository.added == user
     assert repository.stored_password_hash is not None
     assert repository.stored_password_hash != "s3cret-pass"
 
 
-async def test_duplicate_user_account_rolls_back_without_committing() -> None:
+async def test_duplicate_user_account_does_not_add() -> None:
     repository = FakeUserRepository(existing_username=sample_user())
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     with pytest.raises(UserConflictError, match="username"):
         await service.create_user(
@@ -152,46 +123,26 @@ async def test_duplicate_user_account_rolls_back_without_committing() -> None:
             ),
         )
 
-    assert session.committed is False
-    assert session.rolled_back is True
-    assert repository.remembered is None
+    assert repository.added is None
 
 
-async def test_database_uniqueness_conflict_rolls_back_the_transaction() -> None:
+async def test_database_uniqueness_conflict_becomes_user_conflict() -> None:
     repository = FakeUserRepository(
         add_error=IntegrityError("INSERT", {}, Exception("duplicate")),
     )
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     with pytest.raises(UserConflictError, match="already exists"):
         await service.create_user(
             UserCreate(username="alice", email="alice@example.com", password="s3cret-pass"),
         )
 
-    assert session.committed is False
-    assert session.rolled_back is True
-    assert repository.remembered is None
+    assert repository.added is None
 
 
-async def test_failed_database_commit_does_not_remember_the_account() -> None:
-    repository = FakeUserRepository()
-    session = FailingCommitSession()
-    service = make_service(repository, session)
-
-    with pytest.raises(RuntimeError, match="commit failed"):
-        await service.create_user(
-            UserCreate(username="bob", email="bob@example.com", password="s3cret-pass"),
-        )
-
-    assert session.rolled_back is True
-    assert repository.remembered is None
-
-
-async def test_update_user_account_commits_the_transaction() -> None:
+async def test_update_user_account() -> None:
     repository = FakeUserRepository(user_by_id=sample_user())
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     user = await service.update_user(
         7,
@@ -200,63 +151,49 @@ async def test_update_user_account_commits_the_transaction() -> None:
 
     assert user.email == "new@example.com"
     assert user.is_active is False
-    assert session.committed is True
-    assert session.rolled_back is False
-    assert repository.remembered == user
+    assert repository.saved == user
 
 
-async def test_update_database_conflict_rolls_back_the_transaction() -> None:
+async def test_update_database_conflict_becomes_user_conflict() -> None:
     repository = FakeUserRepository(
         user_by_id=sample_user(),
         save_error=IntegrityError("UPDATE", {}, Exception("duplicate")),
     )
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     with pytest.raises(UserConflictError, match="already exists"):
         await service.update_user(7, UserUpdate(email="new@example.com"))
 
-    assert session.committed is False
-    assert session.rolled_back is True
-    assert repository.remembered is None
+    assert repository.saved is None
 
 
-async def test_delete_user_account_commits_the_transaction() -> None:
+async def test_delete_user_account() -> None:
     repository = FakeUserRepository(user_by_id=sample_user())
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     await service.delete_user(7)
 
-    assert session.committed is True
-    assert session.rolled_back is False
-    assert repository.forgotten_ids == [7]
+    assert repository.deleted_ids == [7]
 
 
-async def test_delete_failure_rolls_back_the_transaction() -> None:
+async def test_delete_failure_does_not_swallow_the_error() -> None:
     repository = FakeUserRepository(
         user_by_id=sample_user(),
         delete_error=RuntimeError("delete failed"),
     )
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     with pytest.raises(RuntimeError, match="delete failed"):
         await service.delete_user(7)
 
-    assert session.committed is False
-    assert session.rolled_back is True
-    assert repository.forgotten_ids == []
+    assert repository.deleted_ids == []
 
 
-async def test_delete_missing_user_account_rolls_back_without_forgetting() -> None:
+async def test_delete_missing_user_account_does_not_delete() -> None:
     repository = FakeUserRepository()
-    session = FakeSession()
-    service = make_service(repository, session)
+    service = make_service(repository)
 
     with pytest.raises(UserNotFoundError):
         await service.delete_user(404)
 
-    assert session.committed is False
-    assert session.rolled_back is True
-    assert repository.forgotten_ids == []
+    assert repository.deleted_ids == []

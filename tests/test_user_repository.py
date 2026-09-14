@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from typing import cast
 
+import pytest
+
 from app.repositories.cache.user import UserCache
 from app.repositories.dao.user import UserDao
 from app.repositories.user import UserRepository
@@ -97,6 +99,20 @@ class MissingUserDao:
     async def get_by_id(self, user_id: int) -> None:
         return None
 
+    async def save(self, user_id: int, user_data: UserUpdate) -> None:
+        return None
+
+
+class FailingWriteDao:
+    async def add(self, user_data: UserCreate, password_hash: str) -> UserDO:
+        raise RuntimeError("commit failed")
+
+    async def save(self, user_id: int, user_data: UserUpdate) -> UserDO:
+        raise RuntimeError("commit failed")
+
+    async def delete(self, user_id: int) -> None:
+        raise RuntimeError("commit failed")
+
 
 def make_repository(dao: object, cache: object) -> UserRepository:
     return UserRepository(cast(UserDao, dao), cast(UserCache, cache))
@@ -169,3 +185,79 @@ async def test_list_users_does_not_touch_cache() -> None:
     assert total == 1
     assert users[0].username == "database-alice"
     assert cache.stored_user is None
+
+
+async def test_add_remembers_account_snapshot_after_dao_succeeds() -> None:
+    cache = CacheMiss()
+    repository = make_repository(DaoWithUser(), cache)
+
+    user = await repository.add(
+        UserCreate(username="bob", email="bob@example.com", password="s3cret-pass"),
+        "hashed",
+    )
+
+    assert user.username == "bob"
+    assert cache.stored_user == user
+
+
+async def test_add_does_not_remember_when_dao_fails() -> None:
+    cache = CacheMiss()
+    repository = make_repository(FailingWriteDao(), cache)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await repository.add(
+            UserCreate(username="bob", email="bob@example.com", password="s3cret-pass"),
+            "hashed",
+        )
+
+    assert cache.stored_user is None
+
+
+async def test_save_remembers_account_snapshot_after_dao_succeeds() -> None:
+    cache = CacheMiss()
+    repository = make_repository(DaoWithUser(), cache)
+
+    user = await repository.save(8, UserUpdate(email="new@example.com"))
+
+    assert user is not None
+    assert user.email == "new@example.com"
+    assert cache.stored_user == user
+
+
+async def test_save_does_not_remember_when_account_is_missing() -> None:
+    cache = CacheMiss()
+    repository = make_repository(MissingUserDao(), cache)
+
+    user = await repository.save(404, UserUpdate(email="new@example.com"))
+
+    assert user is None
+    assert cache.stored_user is None
+
+
+async def test_save_does_not_remember_when_dao_fails() -> None:
+    cache = CacheMiss()
+    repository = make_repository(FailingWriteDao(), cache)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await repository.save(8, UserUpdate(email="new@example.com"))
+
+    assert cache.stored_user is None
+
+
+async def test_delete_forgets_account_snapshot_after_dao_succeeds() -> None:
+    cache = CacheMiss()
+    repository = make_repository(DaoWithUser(), cache)
+
+    await repository.delete(8)
+
+    assert cache.deleted_user_ids == [8]
+
+
+async def test_delete_does_not_forget_when_dao_fails() -> None:
+    cache = CacheMiss()
+    repository = make_repository(FailingWriteDao(), cache)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await repository.delete(8)
+
+    assert cache.deleted_user_ids == []
