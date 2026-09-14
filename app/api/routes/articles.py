@@ -59,3 +59,13 @@ async def update_article(
 ) -> ArticleResponse:
     article = await service.update_article(article_id, account.id, article_data)
     return ArticleResponse.model_validate(article)
+
+
+@router.post("/{article_id}/publish", response_model=ArticleResponse)
+async def publish_article(
+    article_id: int,
+    account: FromDishka[CurrentAccount],
+    service: FromDishka[ArticleService],
+) -> ArticleResponse:
+    article = await service.publish_article(article_id, account.id)
+    return ArticleResponse.model_validate(article)

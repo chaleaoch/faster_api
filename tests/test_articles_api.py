@@ -86,6 +86,12 @@ class MissingArticleService:
     ) -> ArticleResponse:
         raise ArticleNotFoundError(article_id)
 
+    async def publish_article(self, article_id: int, author_id: int) -> ArticleResponse:
+        raise ArticleNotFoundError(article_id)
+
+    async def get_published_article(self, article_id: int) -> ArticleResponse:
+        raise ArticleNotFoundError(article_id)
+
 
 class UpdatingArticleService:
     async def update_article(
@@ -101,6 +107,44 @@ class UpdatingArticleService:
             content=article_data.content or "World",
             status="unpublished",
             updated_at=datetime(2026, 9, 14, 4, 0, tzinfo=UTC),
+        )
+
+
+class PublishingArticleService:
+    async def publish_article(self, article_id: int, author_id: int) -> ArticleResponse:
+        return sample_article(
+            id=article_id,
+            author_id=author_id,
+            status="published",
+            updated_at=datetime(2026, 9, 14, 5, 0, tzinfo=UTC),
+        )
+
+
+class ReadingPublishedArticleService:
+    async def get_published_article(self, article_id: int) -> ArticleResponse:
+        return sample_article(
+            id=article_id,
+            status="published",
+            updated_at=datetime(2026, 9, 14, 5, 0, tzinfo=UTC),
+        )
+
+
+class ListingPublishedArticleService:
+    async def list_published_articles(
+        self,
+        *,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[ArticleResponse], int]:
+        return (
+            [
+                sample_article(
+                    id=6,
+                    status="published",
+                    updated_at=datetime(2026, 9, 14, 5, 0, tzinfo=UTC),
+                )
+            ],
+            21,
         )
 
 
@@ -392,3 +436,128 @@ async def test_articles_have_no_delete_interface() -> None:
         response = await client.delete("/api/v1/articles/3", headers=_bearer())
 
     assert response.status_code == 405
+
+
+async def test_publishing_a_making_copy_without_an_access_token_is_unauthorized() -> None:
+    app = _app_with_article_service(UnusedArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post("/api/v1/articles/3/publish")
+
+    assert response.status_code == 401
+
+
+async def test_current_account_can_publish_own_making_copy() -> None:
+    app = _app_with_article_service(PublishingArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post("/api/v1/articles/3/publish", headers=_bearer(7))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "id": 3,
+        "title": "Hello",
+        "content": "World",
+        "status": "published",
+        "author_id": 7,
+        "author_username": "alice",
+        "created_at": "2026-09-14T03:00:00Z",
+        "updated_at": "2026-09-14T05:00:00Z",
+    }
+    assert "email" not in body
+    assert "author_email" not in body
+
+
+async def test_publishing_someone_elses_making_copy_is_not_found() -> None:
+    app = _app_with_article_service(MissingArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post("/api/v1/articles/3/publish", headers=_bearer(8))
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "article 3 not found"}
+
+
+async def test_reader_can_open_published_article_without_an_access_token() -> None:
+    app = _app_with_article_service(ReadingPublishedArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/api/v1/published-articles/3")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "id": 3,
+        "title": "Hello",
+        "content": "World",
+        "status": "published",
+        "author_id": 7,
+        "author_username": "alice",
+        "created_at": "2026-09-14T03:00:00Z",
+        "updated_at": "2026-09-14T05:00:00Z",
+    }
+    assert "email" not in body
+    assert "author_email" not in body
+
+
+async def test_unpublished_article_is_not_found_for_readers() -> None:
+    app = _app_with_article_service(MissingArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/api/v1/published-articles/3")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "article 3 not found"}
+
+
+async def test_reader_can_page_through_published_articles_without_an_access_token() -> None:
+    app = _app_with_article_service(ListingPublishedArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/api/v1/published-articles?offset=5&limit=10")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 21
+    assert body["offset"] == 5
+    assert body["limit"] == 10
+    assert body["items"][0]["id"] == 6
+    assert body["items"][0]["status"] == "published"
+    assert body["items"][0]["content"] == "World"
+    assert body["items"][0]["author_username"] == "alice"
+    assert "email" not in body["items"][0]
+
+
+async def test_published_article_list_uses_defaults_and_rejects_an_excessive_limit() -> None:
+    app = _app_with_article_service(ListingPublishedArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        default_response = await client.get("/api/v1/published-articles")
+        invalid_response = await client.get("/api/v1/published-articles?limit=101")
+
+    assert default_response.status_code == 200
+    assert default_response.json()["offset"] == 0
+    assert default_response.json()["limit"] == 20
+    assert invalid_response.status_code == 422

@@ -10,6 +10,7 @@ from app.api.current_account import CurrentAccountProvider
 from app.api.routes.articles import router as articles_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.health import router as health_router
+from app.api.routes.published_articles import router as published_articles_router
 from app.api.routes.users import router as users_router
 from app.core.config import Settings
 from app.db.redis.client import RedisClient
@@ -52,6 +53,7 @@ def create_app(
     app.include_router(users_router)
     app.include_router(auth_router)
     app.include_router(articles_router)
+    app.include_router(published_articles_router)
     setup_dishka(container, app)
 
     @app.exception_handler(ArticleNotFoundError)

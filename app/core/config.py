@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     mysql_database: str = "fasterapi"
     redis_url: str = "redis://127.0.0.1:6379/0"
     redis_user_cache_ttl_seconds: int = Field(default=60, ge=1)
+    redis_online_article_cache_ttl_seconds: int = Field(default=60, ge=1)
     redis_connect_timeout_seconds: float = Field(default=0.5, gt=0)
     redis_socket_timeout_seconds: float = Field(default=0.5, gt=0)
     access_token_secret: SecretStr = SecretStr("change-me-access-token-32-bytes!")

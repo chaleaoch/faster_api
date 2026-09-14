@@ -6,11 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.db.redis.client import RedisClient, create_redis_client
 from app.db.sqlalchemy.session import Database, DatabaseLifecycle
+from app.repositories.cache.online_article import OnlineArticleCache, RedisOnlineArticleCache
 from app.repositories.cache.user import RedisUserCache, UserCache
 from app.repositories.dao.making_article import MakingArticleDao
+from app.repositories.dao.online_article import OnlineArticleDao
 from app.repositories.dao.refresh_token import RefreshTokenDao
 from app.repositories.dao.user import UserDao
 from app.repositories.making_article import MakingArticleRepository
+from app.repositories.online_article import OnlineArticleRepository
 from app.repositories.refresh_token import RefreshTokenRepository
 from app.repositories.user import UserRepository
 from app.services.article import ArticleService
@@ -40,6 +43,17 @@ class AppProvider(Provider):
             ttl_seconds=settings.redis_user_cache_ttl_seconds,
         )
 
+    @provide(scope=Scope.APP)
+    def online_article_cache(
+        self,
+        client: RedisClient,
+        settings: Settings,
+    ) -> OnlineArticleCache:
+        return RedisOnlineArticleCache(
+            client,
+            ttl_seconds=settings.redis_online_article_cache_ttl_seconds,
+        )
+
     @provide(scope=Scope.REQUEST)
     async def session(self, database: Database) -> AsyncIterator[AsyncSession]:
         async with database.session_factory() as session:
@@ -66,7 +80,9 @@ class ArticleProvider(Provider):
     scope = Scope.REQUEST
 
     making_article_dao = provide(MakingArticleDao)
+    online_article_dao = provide(OnlineArticleDao)
     making_article_repository = provide(MakingArticleRepository)
+    online_article_repository = provide(OnlineArticleRepository)
     article_service = provide(ArticleService)
 
 

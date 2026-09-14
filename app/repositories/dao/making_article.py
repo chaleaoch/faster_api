@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.making_article import MakingArticle
+from app.models.online_article import OnlineArticle
 from app.models.user import User
 from app.schemas.article import ArticleCreate, ArticleDO, ArticleStatus, ArticleUpdate
 
@@ -78,6 +79,42 @@ class MakingArticleDao:
                 article.content = article_data.content
             article.status = ArticleStatus.UNPUBLISHED.value
             article.updated_at = datetime.now(UTC).replace(tzinfo=None)
+            await self._session.flush()
+            await self._session.refresh(article)
+            article_do = await self._to_do(article)
+            await self._session.commit()
+            return article_do
+        except Exception:
+            await self._session.rollback()
+            raise
+
+    async def publish(self, article_id: int, author_id: int) -> ArticleDO | None:
+        try:
+            article = await self._session.get(MakingArticle, article_id)
+            if article is None or article.author_id != author_id:
+                return None
+            now = datetime.now(UTC).replace(tzinfo=None)
+            article.status = ArticleStatus.PUBLISHED.value
+            article.updated_at = now
+            online = await self._session.get(OnlineArticle, article_id)
+            if online is None:
+                self._session.add(
+                    OnlineArticle(
+                        id=article.id,
+                        title=article.title,
+                        content=article.content,
+                        author_id=article.author_id,
+                        status=ArticleStatus.PUBLISHED.value,
+                        created_at=article.created_at,
+                        updated_at=now,
+                    ),
+                )
+            else:
+                online.title = article.title
+                online.content = article.content
+                online.author_id = article.author_id
+                online.status = ArticleStatus.PUBLISHED.value
+                online.updated_at = now
             await self._session.flush()
             await self._session.refresh(article)
             article_do = await self._to_do(article)
