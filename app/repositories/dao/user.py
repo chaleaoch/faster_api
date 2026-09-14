@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.redis.client import RedisClient
 from app.models.user import User
-from app.schemas.user import UserCreate, UserDO, UserUpdate
+from app.schemas.user import AccountCredentials, UserCreate, UserDO, UserUpdate
 
 
 class UserDao:
@@ -20,6 +20,18 @@ class UserDao:
         user = users.one_or_none()
         return UserDO.model_validate(user) if user is not None else None
 
+    async def get_credentials_by_username(self, username: str) -> AccountCredentials | None:
+        users = await self._session.scalars(select(User).where(User.username == username))
+        user = users.one_or_none()
+        if user is None:
+            return None
+        return AccountCredentials(
+            id=user.id,
+            username=user.username,
+            password_hash=user.password_hash,
+            is_active=user.is_active,
+        )
+
     async def get_by_email(self, email: str) -> UserDO | None:
         users = await self._session.scalars(select(User).where(User.email == email))
         user = users.one_or_none()
@@ -35,10 +47,11 @@ class UserDao:
             int(total_result.scalar_one()),
         )
 
-    async def add(self, user_data: UserCreate) -> UserDO:
+    async def add(self, user_data: UserCreate, password_hash: str) -> UserDO:
         user = User(
             username=user_data.username,
             email=str(user_data.email),
+            password_hash=password_hash,
             is_active=user_data.is_active,
         )
         self._session.add(user)

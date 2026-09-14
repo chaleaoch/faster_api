@@ -1,6 +1,7 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import hash_password
 from app.exceptions import UserConflictError, UserNotFoundError
 from app.repositories.user import UserRepository
 from app.schemas.user import UserCreate, UserDO, UserUpdate
@@ -77,7 +78,10 @@ class UserService:
             if await self._repository.get_by_email(email) is not None:
                 raise UserConflictError("email")
 
-            created_user = await self._repository.add(user_data)
+            created_user = await self._repository.add(
+                user_data,
+                hash_password(user_data.password),
+            )
             await self._session.commit()
             await self._repository.remember(created_user)
             return created_user

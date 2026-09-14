@@ -1,6 +1,6 @@
 from app.repositories.cache.user import UserCache
 from app.repositories.dao.user import UserDao
-from app.schemas.user import UserCreate, UserDO, UserUpdate
+from app.schemas.user import AccountCredentials, UserCreate, UserDO, UserUpdate
 
 
 class UserRepository:
@@ -27,11 +27,14 @@ class UserRepository:
     async def get_by_email(self, email: str) -> UserDO | None:
         return await self._dao.get_by_email(email)
 
+    async def get_credentials_by_username(self, username: str) -> AccountCredentials | None:
+        return await self._dao.get_credentials_by_username(username)
+
     async def list(self, *, offset: int, limit: int) -> tuple[list[UserDO], int]:
         return await self._dao.list(offset=offset, limit=limit)
 
-    async def add(self, user_data: UserCreate) -> UserDO:
-        return await self._dao.add(user_data)
+    async def add(self, user_data: UserCreate, password_hash: str) -> UserDO:
+        return await self._dao.add(user_data, password_hash)
 
     async def save(self, user_id: int, user_data: UserUpdate) -> UserDO | None:
         return await self._dao.save(user_id, user_data)

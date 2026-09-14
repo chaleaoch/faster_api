@@ -6,14 +6,19 @@ from dishka.integrations.fastapi import FastapiProvider, setup_dishka
 from fastapi import FastAPI, Request, status
 from starlette.responses import JSONResponse
 
+from app.api.routes.auth import router as auth_router
 from app.api.routes.health import router as health_router
 from app.api.routes.users import router as users_router
 from app.core.config import Settings
 from app.db.redis.client import RedisClient
 from app.db.sqlalchemy.session import DatabaseLifecycle
-from app.exceptions import UserConflictError, UserNotFoundError
+from app.exceptions import (
+    InactiveAccountError,
+    InvalidCredentialsError,
+    UserConflictError,
+    UserNotFoundError,
+)
 from app.ioc import make_container
-
 
 
 def create_app(
@@ -42,6 +47,7 @@ def create_app(
     app = FastAPI(title=resolved_settings.app_name, lifespan=lifespan)
     app.include_router(health_router)
     app.include_router(users_router)
+    app.include_router(auth_router)
     setup_dishka(container, app)
 
     @app.exception_handler(UserNotFoundError)
@@ -55,6 +61,23 @@ def create_app(
     async def user_conflict_handler(_: Request, exc: UserConflictError) -> JSONResponse:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
+            content={"detail": str(exc)},
+        )
+
+    @app.exception_handler(InvalidCredentialsError)
+    async def invalid_credentials_handler(
+        _: Request,
+        exc: InvalidCredentialsError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content={"detail": str(exc)},
+        )
+
+    @app.exception_handler(InactiveAccountError)
+    async def inactive_account_handler(_: Request, exc: InactiveAccountError) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
             content={"detail": str(exc)},
         )
 

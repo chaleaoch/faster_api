@@ -113,17 +113,21 @@ async def test_api_caller_can_create_a_normalized_user_account() -> None:
             json={
                 "username": "  Alice  ",
                 "email": "  Alice@Example.COM  ",
+                "password": "s3cret-pass",
             },
         )
 
     assert response.status_code == 201
-    assert response.json() == {
+    body = response.json()
+    assert body == {
         "id": 1,
         "username": "alice",
         "email": "alice@example.com",
         "is_active": True,
         "created_at": "2026-08-24T08:00:00Z",
     }
+    assert "password" not in body
+    assert "password_hash" not in body
 
 
 async def test_api_caller_sees_a_conflict_for_a_duplicate_user_account() -> None:
@@ -135,7 +139,11 @@ async def test_api_caller_sees_a_conflict_for_a_duplicate_user_account() -> None
     ) as client:
         response = await client.post(
             "/api/v1/users",
-            json={"username": "alice", "email": "alice@example.com"},
+            json={
+                "username": "alice",
+                "email": "alice@example.com",
+                "password": "s3cret-pass",
+            },
         )
 
     assert response.status_code == 409
@@ -155,6 +163,58 @@ async def test_api_caller_sees_validation_errors_for_invalid_account_fields() ->
         )
 
     assert response.status_code == 422
+
+
+async def test_api_caller_must_set_a_password_when_creating_an_account() -> None:
+    app = _app_with_user_service(CreatingUserService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post(
+            "/api/v1/users",
+            json={"username": "alice", "email": "alice@example.com"},
+        )
+
+    assert response.status_code == 422
+
+
+async def test_api_caller_must_use_a_password_between_8_and_72_characters() -> None:
+    app = _app_with_user_service(CreatingUserService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        too_short = await client.post(
+            "/api/v1/users",
+            json={
+                "username": "alice",
+                "email": "alice@example.com",
+                "password": "1234567",
+            },
+        )
+        too_long = await client.post(
+            "/api/v1/users",
+            json={
+                "username": "alice",
+                "email": "alice@example.com",
+                "password": "x" * 73,
+            },
+        )
+        oversized_utf8 = await client.post(
+            "/api/v1/users",
+            json={
+                "username": "alice",
+                "email": "alice@example.com",
+                "password": "你" * 37,
+            },
+        )
+
+    assert too_short.status_code == 422
+    assert too_long.status_code == 422
+    assert oversized_utf8.status_code == 422
 
 
 async def test_api_caller_can_get_a_user_account_by_id() -> None:

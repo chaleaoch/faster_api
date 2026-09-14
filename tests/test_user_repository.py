@@ -67,7 +67,7 @@ class DaoWithUser:
     async def get_by_email(self, email: str) -> None:
         return None
 
-    async def add(self, user_data: UserCreate) -> UserDO:
+    async def add(self, user_data: UserCreate, password_hash: str) -> UserDO:
         return sample_user(
             id=9,
             username=user_data.username,

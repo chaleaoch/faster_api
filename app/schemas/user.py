@@ -22,6 +22,19 @@ Username = Annotated[
 ]
 
 
+def limit_password_bytes(value: str) -> str:
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("password must contain at most 72 bytes")
+    return value
+
+
+Password = Annotated[
+    str,
+    StringConstraints(min_length=8, max_length=72),
+    AfterValidator(limit_password_bytes),
+]
+
+
 def normalize_email(value: object) -> object:
     if isinstance(value, str):
         return value.strip().lower()
@@ -44,6 +57,7 @@ NormalizedEmail = Annotated[
 class UserCreate(BaseModel):
     username: Username
     email: NormalizedEmail
+    password: Password
     is_active: bool = True
 
 
@@ -68,6 +82,13 @@ class UserDO(BaseModel):
     email: str
     is_active: bool
     created_at: datetime
+
+
+class AccountCredentials(BaseModel):
+    id: int
+    username: str
+    password_hash: str
+    is_active: bool
 
 
 UserResponse = UserDO

@@ -42,6 +42,7 @@ class FakeUserRepository:
         self.delete_error = delete_error
         self.remembered: UserDO | None = None
         self.forgotten_ids: list[int] = []
+        self.stored_password_hash: str | None = None
 
     async def get_by_id(self, user_id: int) -> UserDO | None:
         return self.user_by_id
@@ -55,7 +56,8 @@ class FakeUserRepository:
     async def get_by_email(self, email: str) -> UserDO | None:
         return self.existing_email
 
-    async def add(self, user_data: UserCreate) -> UserDO:
+    async def add(self, user_data: UserCreate, password_hash: str) -> UserDO:
+        self.stored_password_hash = password_hash
         if self.add_error is not None:
             raise self.add_error
         return sample_user(
@@ -125,13 +127,15 @@ async def test_create_user_account_commits_the_transaction() -> None:
     service = make_service(repository, session)
 
     user = await service.create_user(
-        UserCreate(username="alice", email="alice@example.com"),
+        UserCreate(username="alice", email="alice@example.com", password="s3cret-pass"),
     )
 
     assert user.username == "alice"
     assert session.committed is True
     assert session.rolled_back is False
     assert repository.remembered == user
+    assert repository.stored_password_hash is not None
+    assert repository.stored_password_hash != "s3cret-pass"
 
 
 async def test_duplicate_user_account_rolls_back_without_committing() -> None:
@@ -141,7 +145,11 @@ async def test_duplicate_user_account_rolls_back_without_committing() -> None:
 
     with pytest.raises(UserConflictError, match="username"):
         await service.create_user(
-            UserCreate(username="alice", email="second@example.com"),
+            UserCreate(
+                username="alice",
+                email="second@example.com",
+                password="s3cret-pass",
+            ),
         )
 
     assert session.committed is False
@@ -158,7 +166,7 @@ async def test_database_uniqueness_conflict_rolls_back_the_transaction() -> None
 
     with pytest.raises(UserConflictError, match="already exists"):
         await service.create_user(
-            UserCreate(username="alice", email="alice@example.com"),
+            UserCreate(username="alice", email="alice@example.com", password="s3cret-pass"),
         )
 
     assert session.committed is False
@@ -173,7 +181,7 @@ async def test_failed_database_commit_does_not_remember_the_account() -> None:
 
     with pytest.raises(RuntimeError, match="commit failed"):
         await service.create_user(
-            UserCreate(username="bob", email="bob@example.com"),
+            UserCreate(username="bob", email="bob@example.com", password="s3cret-pass"),
         )
 
     assert session.rolled_back is True

@@ -9,3 +9,13 @@ class UserConflictError(Exception):
         self.field = field
         detail = f"user account {field} already exists" if field else "user account already exists"
         super().__init__(detail)
+
+
+class InvalidCredentialsError(Exception):
+    def __init__(self) -> None:
+        super().__init__("invalid credentials")
+
+
+class InactiveAccountError(Exception):
+    def __init__(self) -> None:
+        super().__init__("user account is inactive")
