@@ -1,3 +1,9 @@
+class ArticleNotFoundError(Exception):
+    def __init__(self, article_id: int) -> None:
+        self.article_id = article_id
+        super().__init__(f"article {article_id} not found")
+
+
 class UserNotFoundError(Exception):
     def __init__(self, user_id: int) -> None:
         self.user_id = user_id

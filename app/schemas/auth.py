@@ -20,6 +20,10 @@ class TokenPair(BaseModel):
     token_type: str = "bearer"
 
 
+class CurrentAccount(BaseModel):
+    id: int
+
+
 class RefreshTokenRecord(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

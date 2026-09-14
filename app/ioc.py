@@ -7,10 +7,13 @@ from app.core.config import Settings
 from app.db.redis.client import RedisClient, create_redis_client
 from app.db.sqlalchemy.session import Database, DatabaseLifecycle
 from app.repositories.cache.user import RedisUserCache, UserCache
+from app.repositories.dao.making_article import MakingArticleDao
 from app.repositories.dao.refresh_token import RefreshTokenDao
 from app.repositories.dao.user import UserDao
+from app.repositories.making_article import MakingArticleRepository
 from app.repositories.refresh_token import RefreshTokenRepository
 from app.repositories.user import UserRepository
+from app.services.article import ArticleService
 from app.services.auth import AuthService
 from app.services.user import UserService
 
@@ -59,6 +62,14 @@ class AuthProvider(Provider):
     auth_service = provide(AuthService)
 
 
+class ArticleProvider(Provider):
+    scope = Scope.REQUEST
+
+    making_article_dao = provide(MakingArticleDao)
+    making_article_repository = provide(MakingArticleRepository)
+    article_service = provide(ArticleService)
+
+
 def make_container(
     settings: Settings | None = None,
     extra_providers: Sequence[Provider] = (),
@@ -68,6 +79,7 @@ def make_container(
         AppProvider(),
         UserProvider(),
         AuthProvider(),
+        ArticleProvider(),
         *extra_providers,
         context={Settings: resolved_settings},
     )

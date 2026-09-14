@@ -6,6 +6,7 @@ import bcrypt
 import jwt
 
 from app.core.config import Settings
+from app.exceptions import InvalidCredentialsError
 
 
 def hash_password(password: str) -> str:
@@ -39,3 +40,15 @@ def create_access_token(user_id: int, settings: Settings) -> str:
         settings.access_token_secret.get_secret_value(),
         algorithm="HS256",
     )
+
+
+def decode_access_token(token: str, settings: Settings) -> int:
+    try:
+        payload = jwt.decode(
+            token,
+            settings.access_token_secret.get_secret_value(),
+            algorithms=["HS256"],
+        )
+        return int(payload["sub"])
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError) as exc:
+        raise InvalidCredentialsError from exc

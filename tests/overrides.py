@@ -5,6 +5,7 @@ from dishka import Provider, Scope, provide
 
 from app.db.redis.client import RedisClient
 from app.db.sqlalchemy.session import DatabaseLifecycle
+from app.services.article import ArticleService
 from app.services.auth import AuthService
 from app.services.user import UserService
 
@@ -27,6 +28,16 @@ class AuthServiceOverride(Provider):
     @provide(scope=Scope.REQUEST, override=True)
     def auth_service(self) -> AuthService:
         return cast(AuthService, self._service)
+
+
+class ArticleServiceOverride(Provider):
+    def __init__(self, service: object) -> None:
+        super().__init__()
+        self._service = service
+
+    @provide(scope=Scope.REQUEST, override=True)
+    def article_service(self) -> ArticleService:
+        return cast(ArticleService, self._service)
 
 
 class DatabaseOverride(Provider):

@@ -6,6 +6,8 @@ from dishka.integrations.fastapi import FastapiProvider, setup_dishka
 from fastapi import FastAPI, Request, status
 from starlette.responses import JSONResponse
 
+from app.api.current_account import CurrentAccountProvider
+from app.api.routes.articles import router as articles_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.health import router as health_router
 from app.api.routes.users import router as users_router
@@ -13,6 +15,7 @@ from app.core.config import Settings
 from app.db.redis.client import RedisClient
 from app.db.sqlalchemy.session import DatabaseLifecycle
 from app.exceptions import (
+    ArticleNotFoundError,
     InactiveAccountError,
     InvalidCredentialsError,
     UserConflictError,
@@ -29,7 +32,7 @@ def create_app(
     resolved_settings = settings or Settings()
     container = make_container(
         resolved_settings,
-        extra_providers=(FastapiProvider(), *extra_providers),
+        extra_providers=(FastapiProvider(), CurrentAccountProvider(), *extra_providers),
     )
 
     @asynccontextmanager
@@ -48,7 +51,15 @@ def create_app(
     app.include_router(health_router)
     app.include_router(users_router)
     app.include_router(auth_router)
+    app.include_router(articles_router)
     setup_dishka(container, app)
+
+    @app.exception_handler(ArticleNotFoundError)
+    async def article_not_found_handler(_: Request, exc: ArticleNotFoundError) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"detail": str(exc)},
+        )
 
     @app.exception_handler(UserNotFoundError)
     async def user_not_found_handler(_: Request, exc: UserNotFoundError) -> JSONResponse:
