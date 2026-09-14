@@ -36,3 +36,9 @@ class MakingArticleRepository:
         if article is not None:
             await self._online_cache.set(article)
         return article
+
+    async def hide(self, article_id: int, author_id: int) -> ArticleDO | None:
+        article = await self._dao.hide(article_id, author_id)
+        if article is not None:
+            await self._online_cache.delete(article_id)
+        return article

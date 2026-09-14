@@ -124,6 +124,27 @@ class MakingArticleDao:
             await self._session.rollback()
             raise
 
+    async def hide(self, article_id: int, author_id: int) -> ArticleDO | None:
+        try:
+            article = await self._session.get(MakingArticle, article_id)
+            if article is None or article.author_id != author_id:
+                return None
+            now = datetime.now(UTC).replace(tzinfo=None)
+            article.status = ArticleStatus.HIDDEN.value
+            article.updated_at = now
+            online = await self._session.get(OnlineArticle, article_id)
+            if online is not None:
+                online.status = ArticleStatus.HIDDEN.value
+                online.updated_at = now
+            await self._session.flush()
+            await self._session.refresh(article)
+            article_do = await self._to_do(article)
+            await self._session.commit()
+            return article_do
+        except Exception:
+            await self._session.rollback()
+            raise
+
     async def _to_do(self, article: MakingArticle) -> ArticleDO:
         author = await self._session.get(User, article.author_id)
         username = author.username if author is not None else ""

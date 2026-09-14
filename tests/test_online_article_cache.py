@@ -122,3 +122,15 @@ async def test_undecodable_online_article_snapshot_is_discarded_as_a_cache_miss(
 
     assert restored is None
     assert redis.values == {}
+
+
+async def test_deleting_online_article_cache_forgets_the_snapshot() -> None:
+    redis = FakeRedis()
+    cache = RedisOnlineArticleCache(cast(RedisClient, redis), ttl_seconds=60)
+    article = sample_online_article()
+
+    await cache.set(article)
+    await cache.delete(7)
+
+    assert await cache.get(7) is None
+    assert redis.values == {}

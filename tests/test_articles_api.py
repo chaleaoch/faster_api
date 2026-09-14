@@ -89,6 +89,9 @@ class MissingArticleService:
     async def publish_article(self, article_id: int, author_id: int) -> ArticleResponse:
         raise ArticleNotFoundError(article_id)
 
+    async def hide_article(self, article_id: int, author_id: int) -> ArticleResponse:
+        raise ArticleNotFoundError(article_id)
+
     async def get_published_article(self, article_id: int) -> ArticleResponse:
         raise ArticleNotFoundError(article_id)
 
@@ -115,6 +118,39 @@ class PublishingArticleService:
         return sample_article(
             id=article_id,
             author_id=author_id,
+            status="published",
+            updated_at=datetime(2026, 9, 14, 5, 0, tzinfo=UTC),
+        )
+
+
+class HidingArticleService:
+    async def hide_article(self, article_id: int, author_id: int) -> ArticleResponse:
+        return sample_article(
+            id=article_id,
+            author_id=author_id,
+            status="hidden",
+            updated_at=datetime(2026, 9, 14, 6, 0, tzinfo=UTC),
+        )
+
+
+class HiddenFromReadersArticleService:
+    def __init__(self) -> None:
+        self._hidden_ids: set[int] = set()
+
+    async def hide_article(self, article_id: int, author_id: int) -> ArticleResponse:
+        self._hidden_ids.add(article_id)
+        return sample_article(
+            id=article_id,
+            author_id=author_id,
+            status="hidden",
+            updated_at=datetime(2026, 9, 14, 6, 0, tzinfo=UTC),
+        )
+
+    async def get_published_article(self, article_id: int) -> ArticleResponse:
+        if article_id in self._hidden_ids:
+            raise ArticleNotFoundError(article_id)
+        return sample_article(
+            id=article_id,
             status="published",
             updated_at=datetime(2026, 9, 14, 5, 0, tzinfo=UTC),
         )
@@ -486,6 +522,74 @@ async def test_publishing_someone_elses_making_copy_is_not_found() -> None:
 
     assert response.status_code == 404
     assert response.json() == {"detail": "article 3 not found"}
+
+
+async def test_hiding_a_making_copy_without_an_access_token_is_unauthorized() -> None:
+    app = _app_with_article_service(UnusedArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post("/api/v1/articles/3/hide")
+
+    assert response.status_code == 401
+
+
+async def test_current_account_can_hide_own_making_copy() -> None:
+    app = _app_with_article_service(HidingArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post("/api/v1/articles/3/hide", headers=_bearer(7))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "id": 3,
+        "title": "Hello",
+        "content": "World",
+        "status": "hidden",
+        "author_id": 7,
+        "author_username": "alice",
+        "created_at": "2026-09-14T03:00:00Z",
+        "updated_at": "2026-09-14T06:00:00Z",
+    }
+    assert "email" not in body
+    assert "author_email" not in body
+
+
+async def test_hiding_someone_elses_making_copy_is_not_found() -> None:
+    app = _app_with_article_service(MissingArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post("/api/v1/articles/3/hide", headers=_bearer(8))
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "article 3 not found"}
+
+
+async def test_reader_cannot_open_an_article_after_it_is_hidden() -> None:
+    app = _app_with_article_service(HiddenFromReadersArticleService())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        before = await client.get("/api/v1/published-articles/3")
+        hide = await client.post("/api/v1/articles/3/hide", headers=_bearer(7))
+        after = await client.get("/api/v1/published-articles/3")
+
+    assert before.status_code == 200
+    assert hide.status_code == 200
+    assert hide.json()["status"] == "hidden"
+    assert after.status_code == 404
+    assert after.json() == {"detail": "article 3 not found"}
 
 
 async def test_reader_can_open_published_article_without_an_access_token() -> None:

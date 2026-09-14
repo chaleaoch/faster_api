@@ -154,6 +154,18 @@ def stored_making_copy(*, status: str = ArticleStatus.UNPUBLISHED.value) -> Maki
     )
 
 
+def stored_online_copy(*, status: str, updated_at: datetime) -> OnlineArticle:
+    return OnlineArticle(
+        id=3,
+        title="Hello",
+        content="World",
+        author_id=7,
+        status=status,
+        created_at=datetime(2026, 9, 14, 3, 0),
+        updated_at=updated_at,
+    )
+
+
 async def test_publishing_a_making_copy_commits_both_tables_as_published() -> None:
     session = FakeSession()
     session.stored = stored_making_copy()
@@ -181,13 +193,8 @@ async def test_publishing_upserts_an_existing_published_copy() -> None:
     session.stored = stored_making_copy(status=ArticleStatus.UNPUBLISHED.value)
     session.stored.title = "Next"
     session.stored.content = "Edited"
-    session.online = OnlineArticle(
-        id=3,
-        title="Hello",
-        content="World",
-        author_id=7,
+    session.online = stored_online_copy(
         status=ArticleStatus.PUBLISHED.value,
-        created_at=datetime(2026, 9, 14, 3, 0),
         updated_at=datetime(2026, 9, 14, 5, 0),
     )
     dao = make_dao(session)
@@ -231,13 +238,8 @@ async def test_failed_publish_commit_rolls_back() -> None:
 async def test_saving_a_making_copy_does_not_change_published_content() -> None:
     session = FakeSession()
     session.stored = stored_making_copy(status=ArticleStatus.PUBLISHED.value)
-    session.online = OnlineArticle(
-        id=3,
-        title="Hello",
-        content="World",
-        author_id=7,
+    session.online = stored_online_copy(
         status=ArticleStatus.PUBLISHED.value,
-        created_at=datetime(2026, 9, 14, 3, 0),
         updated_at=datetime(2026, 9, 14, 5, 0),
     )
     dao = make_dao(session)
@@ -251,3 +253,113 @@ async def test_saving_a_making_copy_does_not_change_published_content() -> None:
     assert session.online.title == "Hello"
     assert session.online.content == "World"
     assert session.online.status == ArticleStatus.PUBLISHED.value
+
+
+async def test_hiding_an_unpublished_making_copy_does_not_insert_an_online_row() -> None:
+    session = FakeSession()
+    session.stored = stored_making_copy()
+    dao = make_dao(session)
+
+    article = await dao.hide(3, 7)
+
+    assert article is not None
+    assert article.status is ArticleStatus.HIDDEN
+    assert session.stored is not None
+    assert session.stored.status == ArticleStatus.HIDDEN.value
+    assert session.online is None
+    assert session.committed is True
+    assert session.rolled_back is False
+
+
+async def test_hiding_a_published_article_marks_both_tables_hidden() -> None:
+    session = FakeSession()
+    session.stored = stored_making_copy(status=ArticleStatus.PUBLISHED.value)
+    session.online = stored_online_copy(
+        status=ArticleStatus.PUBLISHED.value,
+        updated_at=datetime(2026, 9, 14, 5, 0),
+    )
+    dao = make_dao(session)
+
+    article = await dao.hide(3, 7)
+
+    assert article is not None
+    assert article.status is ArticleStatus.HIDDEN
+    assert session.stored is not None
+    assert session.stored.status == ArticleStatus.HIDDEN.value
+    assert session.online.status == ArticleStatus.HIDDEN.value
+    assert session.online.title == "Hello"
+    assert session.online.content == "World"
+    assert session.committed is True
+    assert session.rolled_back is False
+
+
+async def test_hiding_someone_elses_making_copy_does_not_commit() -> None:
+    session = FakeSession()
+    session.stored = stored_making_copy(status=ArticleStatus.PUBLISHED.value)
+    session.online = stored_online_copy(
+        status=ArticleStatus.PUBLISHED.value,
+        updated_at=datetime(2026, 9, 14, 5, 0),
+    )
+    dao = make_dao(session)
+
+    article = await dao.hide(3, 8)
+
+    assert article is None
+    assert session.committed is False
+    assert session.stored.status == ArticleStatus.PUBLISHED.value
+    assert session.online.status == ArticleStatus.PUBLISHED.value
+
+
+async def test_failed_hide_commit_rolls_back() -> None:
+    session = FailingCommitSession()
+    session.stored = stored_making_copy(status=ArticleStatus.PUBLISHED.value)
+    dao = make_dao(session)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await dao.hide(3, 7)
+
+    assert session.rolled_back is True
+
+
+async def test_publishing_a_hidden_article_restores_both_tables() -> None:
+    session = FakeSession()
+    session.stored = stored_making_copy(status=ArticleStatus.HIDDEN.value)
+    session.stored.title = "Next"
+    session.stored.content = "Edited"
+    session.online = stored_online_copy(
+        status=ArticleStatus.HIDDEN.value,
+        updated_at=datetime(2026, 9, 14, 6, 0),
+    )
+    dao = make_dao(session)
+
+    article = await dao.publish(3, 7)
+
+    assert article is not None
+    assert article.status is ArticleStatus.PUBLISHED
+    assert article.title == "Next"
+    assert article.content == "Edited"
+    assert session.stored.status == ArticleStatus.PUBLISHED.value
+    assert session.online.status == ArticleStatus.PUBLISHED.value
+    assert session.online.title == "Next"
+    assert session.online.content == "Edited"
+    assert session.committed is True
+
+
+async def test_saving_a_hidden_making_copy_keeps_the_online_copy_hidden() -> None:
+    session = FakeSession()
+    session.stored = stored_making_copy(status=ArticleStatus.HIDDEN.value)
+    session.online = stored_online_copy(
+        status=ArticleStatus.HIDDEN.value,
+        updated_at=datetime(2026, 9, 14, 6, 0),
+    )
+    dao = make_dao(session)
+
+    article = await dao.save(3, 7, ArticleUpdate(title="Next", content="Edited"))
+
+    assert article is not None
+    assert article.title == "Next"
+    assert article.content == "Edited"
+    assert article.status is ArticleStatus.UNPUBLISHED
+    assert session.online.title == "Hello"
+    assert session.online.content == "World"
+    assert session.online.status == ArticleStatus.HIDDEN.value

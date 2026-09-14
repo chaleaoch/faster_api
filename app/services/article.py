@@ -48,6 +48,12 @@ class ArticleService:
             raise ArticleNotFoundError(article_id)
         return article
 
+    async def hide_article(self, article_id: int, author_id: int) -> ArticleDO:
+        article = await self._repository.hide(article_id, author_id)
+        if article is None:
+            raise ArticleNotFoundError(article_id)
+        return article
+
     async def list_published_articles(
         self,
         *,

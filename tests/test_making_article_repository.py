@@ -5,7 +5,9 @@ import pytest
 
 from app.repositories.cache.online_article import OnlineArticleCache
 from app.repositories.dao.making_article import MakingArticleDao
+from app.repositories.dao.online_article import OnlineArticleDao
 from app.repositories.making_article import MakingArticleRepository
+from app.repositories.online_article import OnlineArticleRepository
 from app.schemas.article import ArticleCreate, ArticleDO, ArticleStatus, ArticleUpdate
 
 
@@ -28,6 +30,7 @@ class RecordingCache:
     def __init__(self, existing: ArticleDO | None = None) -> None:
         self.stored_article = existing
         self.set_calls: list[ArticleDO] = []
+        self.deleted_article_ids: list[int] = []
 
     async def get(self, article_id: int) -> ArticleDO | None:
         return self.stored_article
@@ -37,7 +40,8 @@ class RecordingCache:
         self.stored_article = article
 
     async def delete(self, article_id: int) -> None:
-        raise AssertionError("making copy writes must not forget published cache")
+        self.deleted_article_ids.append(article_id)
+        self.stored_article = None
 
 
 class PublishingDao:
@@ -90,6 +94,7 @@ async def test_successful_publish_remembers_published_snapshot() -> None:
 
     assert article == published
     assert cache.set_calls == [published]
+    assert cache.deleted_article_ids == []
 
 
 async def test_publish_does_not_cache_when_making_copy_is_missing() -> None:
@@ -100,6 +105,7 @@ async def test_publish_does_not_cache_when_making_copy_is_missing() -> None:
 
     assert article is None
     assert cache.set_calls == []
+    assert cache.deleted_article_ids == []
 
 
 async def test_failed_publish_does_not_cache_a_snapshot() -> None:
@@ -110,6 +116,7 @@ async def test_failed_publish_does_not_cache_a_snapshot() -> None:
         await repository.publish(3, 7)
 
     assert cache.set_calls == []
+    assert cache.deleted_article_ids == []
 
 
 async def test_saving_a_making_copy_does_not_update_published_cache() -> None:
@@ -123,4 +130,76 @@ async def test_saving_a_making_copy_does_not_update_published_cache() -> None:
     assert article.content == "Edited"
     assert article.status is ArticleStatus.UNPUBLISHED
     assert cache.set_calls == []
+    assert cache.deleted_article_ids == []
     assert cache.stored_article == cached
+
+
+class HidingDao:
+    def __init__(self, article: ArticleDO | None) -> None:
+        self.article = article
+
+    async def hide(self, article_id: int, author_id: int) -> ArticleDO | None:
+        return self.article
+
+
+class FailingHideDao:
+    async def hide(self, article_id: int, author_id: int) -> ArticleDO:
+        raise RuntimeError("commit failed")
+
+
+class HiddenOnlineDao:
+    async def get_published(self, article_id: int) -> None:
+        return None
+
+
+async def test_successful_hide_forgets_online_snapshot() -> None:
+    cached = sample_article(content="published body")
+    cache = RecordingCache(existing=cached)
+    hidden = sample_article(status=ArticleStatus.HIDDEN)
+    repository = make_repository(HidingDao(hidden), cache)
+
+    article = await repository.hide(3, 7)
+
+    assert article == hidden
+    assert cache.deleted_article_ids == [3]
+    assert cache.stored_article is None
+    assert cache.set_calls == []
+
+
+async def test_hide_does_not_forget_cache_when_making_copy_is_missing() -> None:
+    cached = sample_article(content="published body")
+    cache = RecordingCache(existing=cached)
+    repository = make_repository(HidingDao(None), cache)
+
+    article = await repository.hide(3, 8)
+
+    assert article is None
+    assert cache.deleted_article_ids == []
+    assert cache.stored_article == cached
+
+
+async def test_failed_hide_does_not_forget_cache() -> None:
+    cached = sample_article(content="published body")
+    cache = RecordingCache(existing=cached)
+    repository = make_repository(FailingHideDao(), cache)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await repository.hide(3, 7)
+
+    assert cache.deleted_article_ids == []
+    assert cache.stored_article == cached
+
+
+async def test_successful_hide_stops_readers_from_hitting_stale_snapshot() -> None:
+    cached = sample_article(content="published body")
+    cache = RecordingCache(existing=cached)
+    making = make_repository(HidingDao(sample_article(status=ArticleStatus.HIDDEN)), cache)
+    online = OnlineArticleRepository(
+        cast(OnlineArticleDao, HiddenOnlineDao()),
+        cast(OnlineArticleCache, cache),
+    )
+
+    await making.hide(3, 7)
+    article = await online.get_by_id(3)
+
+    assert article is None
