@@ -1,7 +1,9 @@
-from app.exceptions import ArticleNotFoundError
+from app.exceptions import ArticleNotFoundError, CommentNotFoundError
+from app.repositories.comment import CommentRepository
 from app.repositories.making_article import MakingArticleRepository
 from app.repositories.online_article import OnlineArticleRepository
 from app.schemas.article import ArticleCreate, ArticleDO, ArticleUpdate
+from app.schemas.comment import CommentCreate, CommentDO
 
 
 class ArticleService:
@@ -9,9 +11,11 @@ class ArticleService:
         self,
         repository: MakingArticleRepository,
         online_repository: OnlineArticleRepository,
+        comment_repository: CommentRepository,
     ) -> None:
         self._repository = repository
         self._online_repository = online_repository
+        self._comment_repository = comment_repository
 
     async def create_article(self, author_id: int, article_data: ArticleCreate) -> ArticleDO:
         return await self._repository.add(author_id, article_data)
@@ -67,3 +71,39 @@ class ArticleService:
         if article is None:
             raise ArticleNotFoundError(article_id)
         return article
+
+    async def create_comment(
+        self,
+        article_id: int,
+        commenter_id: int,
+        comment_data: CommentCreate,
+    ) -> CommentDO:
+        comment = await self._comment_repository.add(article_id, commenter_id, comment_data)
+        if comment is None:
+            raise ArticleNotFoundError(article_id)
+        return comment
+
+    async def list_comments(
+        self,
+        article_id: int,
+        *,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[CommentDO], int]:
+        listed = await self._comment_repository.list_for_published(
+            article_id,
+            offset=offset,
+            limit=limit,
+        )
+        if listed is None:
+            raise ArticleNotFoundError(article_id)
+        return listed
+
+    async def delete_comment(self, article_id: int, comment_id: int, commenter_id: int) -> None:
+        deleted = await self._comment_repository.delete_for_commenter(
+            article_id,
+            comment_id,
+            commenter_id,
+        )
+        if not deleted:
+            raise CommentNotFoundError(comment_id)

@@ -8,6 +8,8 @@ from app.db.redis.client import RedisClient, create_redis_client
 from app.db.sqlalchemy.session import Database, DatabaseLifecycle
 from app.repositories.cache.online_article import OnlineArticleCache, RedisOnlineArticleCache
 from app.repositories.cache.user import RedisUserCache, UserCache
+from app.repositories.comment import CommentRepository
+from app.repositories.dao.comment import CommentDao
 from app.repositories.dao.making_article import MakingArticleDao
 from app.repositories.dao.online_article import OnlineArticleDao
 from app.repositories.dao.refresh_token import RefreshTokenDao
@@ -81,8 +83,10 @@ class ArticleProvider(Provider):
 
     making_article_dao = provide(MakingArticleDao)
     online_article_dao = provide(OnlineArticleDao)
+    comment_dao = provide(CommentDao)
     making_article_repository = provide(MakingArticleRepository)
     online_article_repository = provide(OnlineArticleRepository)
+    comment_repository = provide(CommentRepository)
     article_service = provide(ArticleService)
 
 

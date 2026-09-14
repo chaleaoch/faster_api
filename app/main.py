@@ -17,6 +17,7 @@ from app.db.redis.client import RedisClient
 from app.db.sqlalchemy.session import DatabaseLifecycle
 from app.exceptions import (
     ArticleNotFoundError,
+    CommentNotFoundError,
     InactiveAccountError,
     InvalidCredentialsError,
     UserConflictError,
@@ -58,6 +59,13 @@ def create_app(
 
     @app.exception_handler(ArticleNotFoundError)
     async def article_not_found_handler(_: Request, exc: ArticleNotFoundError) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"detail": str(exc)},
+        )
+
+    @app.exception_handler(CommentNotFoundError)
+    async def comment_not_found_handler(_: Request, exc: CommentNotFoundError) -> JSONResponse:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content={"detail": str(exc)},
